@@ -12,15 +12,9 @@ import Observation
 /// noise. The checkout id behind each title lives on `help` and the
 /// accessibility label instead.
 public struct HarnessDashboard: Sendable, Identifiable, Equatable {
-    /// The harnesses, in the order their buttons draw.
+    /// The harness dashboard button.
     public static let dashboards: [HarnessDashboard] = [
-        HarnessDashboard(id: "psymail-mini", title: "Psymail", rootPath: "/Users/bubbles/dev/psymail-mini"),
-        HarnessDashboard(id: "control-center-pro", title: "CCP", rootPath: "/Users/bubbles/dev/control-center-pro"),
-        HarnessDashboard(id: "bb-kit", title: "bb-kit", rootPath: "/Users/bubbles/dev/bb-kit"),
-        HarnessDashboard(id: "fusebox-migration", title: "Fusebox", rootPath: "/Users/bubbles/dev/fusebox-migration"),
-        HarnessDashboard(id: "harness-starter", title: "Starter", rootPath: "/Users/bubbles/dev/harness-starter"),
-        HarnessDashboard(id: "folia", title: "Folia", rootPath: "/Users/bubbles/dev/folia"),
-        HarnessDashboard(id: "gooey", title: "Gooey", rootPath: "/Users/bubbles/dev/gooey"),
+        HarnessDashboard(id: "harness-starter", title: "Harness", rootPath: "/Users/bubbles/dev/harness-starter"),
     ]
 
     public let id: String
@@ -58,6 +52,36 @@ public enum HarnessDashboardOutcome: Sendable, Equatable {
     }
 }
 
+/// One harness board command, shared by every call-site so discovery and
+/// launch cannot drift apart: a checkout that discovers a board runs the
+/// same argv `up` and `down` use. The argv matches what is actually on
+/// disk — the `scripts/h` finder first, then the pre-rename `scripts/harness`,
+/// then a legacy `scripts/dashboard.py` copy — so a checkout with only an
+/// older marker discovers a board it can actually start.
+public enum HarnessBoard {
+    /// The `up` argv for what is actually on disk, or nil when there is no
+    /// board to run. No arguments means the current `scripts/h` finder.
+    public static func upCommand(
+        hasFinderH: Bool = true, hasFinderHarness: Bool = false, hasDashboardPy: Bool = false
+    ) -> [String]? {
+        if hasFinderH { return ["scripts/h", "dashboard", "up"] }
+        if hasFinderHarness { return ["scripts/harness", "dashboard", "up"] }
+        if hasDashboardPy { return ["python3", "scripts/dashboard.py", "up"] }
+        return nil
+    }
+
+    /// The `down` argv for what is actually on disk, or nil when there is
+    /// no board to stop.
+    public static func downCommand(
+        hasFinderH: Bool = true, hasFinderHarness: Bool = false, hasDashboardPy: Bool = false
+    ) -> [String]? {
+        if hasFinderH { return ["scripts/h", "dashboard", "down"] }
+        if hasFinderHarness { return ["scripts/harness", "dashboard", "down"] }
+        if hasDashboardPy { return ["python3", "scripts/dashboard.py", "down"] }
+        return nil
+    }
+}
+
 // MARK: - Source
 
 /// The seam a test stands a fake in for: spawning `dashboard.py up` and
@@ -68,7 +92,7 @@ public protocol HarnessDashboardSource: AnyObject, Sendable {
     func open(_ url: URL) async
 }
 
-/// The real one, talking to each checkout's `scripts/dashboard.py`.
+/// The real one, talking to each checkout's `scripts/h` finder.
 public final class LiveHarnessDashboardSource: HarnessDashboardSource {
     private let browserOpener: any BoardBrowserOpener
     private let fallbackOpen: @Sendable (URL) -> Void
@@ -94,7 +118,7 @@ public final class LiveHarnessDashboardSource: HarnessDashboardSource {
     }
 
     /// The board URL when this checkout already has one serving, else nil.
-    /// Read off `.claude/launch.json`, which `dashboard.py` rewrites on every
+    /// Read off `.claude/launch.json`, which `dashboard up` rewrites on every
     /// bind — a stale entry pointing at nothing serving, or at a port another
     /// checkout has since taken, reads as not running, so those taps still
     /// fall through to `up`, whose own port-holder check routes around
@@ -116,13 +140,17 @@ public final class LiveHarnessDashboardSource: HarnessDashboardSource {
     }
 
     /// Runs `dashboard up` in the checkout and returns its combined output.
-    /// `up` detaches its server and exits, so this returns quickly either way;
-    /// a missing checkout or interpreter surfaces as empty output, which parses
-    /// to `.failed` downstream rather than throwing here.
+    /// Via the finder the install actually carries (`scripts/h`, else the
+    /// pre-rename `scripts/harness`, else a legacy `scripts/dashboard.py`
+    /// copy) — reference installs carry no `scripts/dashboard.py` to run
+    /// directly. `up` detaches its server and exits, so this returns quickly
+    /// either way; a missing checkout or interpreter surfaces as empty
+    /// output, which parses to `.failed` downstream rather than throwing here.
     nonisolated static func upOutput(rootPath: String) -> String {
+        guard let command = Self.boardCommand(rootPath: rootPath, down: false) else { return "" }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["python3", "scripts/dashboard.py", "up"]
+        process.arguments = command
         process.currentDirectoryURL = URL(fileURLWithPath: rootPath)
         process.standardInput = FileHandle.nullDevice
         let pipe = Pipe()
@@ -136,6 +164,21 @@ public final class LiveHarnessDashboardSource: HarnessDashboardSource {
         process.waitUntilExit()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// The `up`/`down` argv for what the checkout actually carries, or nil
+    /// when it carries no board capability at all.
+    nonisolated static func boardCommand(rootPath: String, down: Bool) -> [String]? {
+        let fm = FileManager.default
+        let hasH = fm.fileExists(atPath: rootPath + "/scripts/h")
+        let hasHarness = fm.fileExists(atPath: rootPath + "/scripts/harness")
+        let hasPy = fm.fileExists(atPath: rootPath + "/scripts/dashboard.py")
+        if down {
+            return HarnessBoard.downCommand(
+                hasFinderH: hasH, hasFinderHarness: hasHarness, hasDashboardPy: hasPy)
+        }
+        return HarnessBoard.upCommand(
+            hasFinderH: hasH, hasFinderHarness: hasHarness, hasDashboardPy: hasPy)
     }
 
     /// Reads the board URL out of `up` output. The newer harnesses print

@@ -76,10 +76,10 @@ final class ProjectLaunchAdapterTests: XCTestCase {
             {"name":"demo","scripts":{"dev":"vite","start":"node server.js","test":"vitest"}}
             """
         source.addProject(name: "control-center-pro", mtime: 300,
-                          files: ["scripts/dashboard.py": "", "dashboard.toml": ccpTOML,
+                          files: ["scripts/h": "", "dashboard.toml": ccpTOML,
                                   "scripts/app.sh": ""])
         source.addProject(name: "psymail-mini", mtime: 200,
-                          files: ["scripts/dashboard.py": "", "dashboard.toml": psymailTOML,
+                          files: ["scripts/h": "", "dashboard.toml": psymailTOML,
                                   "scripts/ios.sh": "", "scripts/mac.sh": ""])
         source.addProject(name: "node-demo", mtime: 100, files: ["package.json": nodePackage])
         for index in 0..<12 {
@@ -129,7 +129,25 @@ final class ProjectLaunchAdapterTests: XCTestCase {
         XCTAssertEqual(project?.targets.first(where: { $0.name == "board" })?.urlKind, .board)
         XCTAssertEqual(
             project?.targets.first(where: { $0.name == "board" })?.command,
-            ["python3", "scripts/dashboard.py", "up"])
+            HarnessBoard.upCommand(), "discovery and launch share one command")
+    }
+
+    func testDiscoveryFindsBoardThroughLegacyMarkers() async {
+        let expected: [String: [String]] = [
+            "scripts/harness": ["scripts/harness", "dashboard", "up"],
+            "scripts/dashboard.py": ["python3", "scripts/dashboard.py", "up"],
+        ]
+        for (marker, command) in expected {
+            let source = FakeProjectLaunchSource()
+            source.addProject(name: "legacy", mtime: 300, files: [marker: ""])
+            let adapter = ProjectLaunchAdapter(source: source, defaults: ephemeralDefaults())
+            await adapter.discover()
+
+            let board = adapter.projects.first(where: { $0.name == "legacy" })?
+                .targets.first(where: { $0.name == "board" })
+            XCTAssertNotNil(board, "a \(marker) checkout still discovers a board")
+            XCTAssertEqual(board?.command, command, "a \(marker) board runs what is on disk")
+        }
     }
 
     func testDiscoveryFindsPsymailMiniTargets() async {

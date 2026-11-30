@@ -552,7 +552,7 @@ final class FakeLaunchSource: ProjectLaunchSource, @unchecked Sendable {
     }
 
     func fileExists(atPath path: String) -> Bool {
-        path == "/dev/api/scripts/dashboard.py" || path == "/dev/web/scripts/app.sh"
+        path == "/dev/api/scripts/h" || path == "/dev/web/scripts/app.sh"
             || dashboardTOML[path] != nil
     }
 

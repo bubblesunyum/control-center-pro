@@ -9,22 +9,40 @@ import XCTest
 final class HarnessDashboardAdapterTests: XCTestCase {
     // MARK: - Catalogue
 
-    func testDashboardsListsHarnessesInOrder() {
+    func testDashboardsListsHarness() {
         let ids = HarnessDashboard.dashboards.map(\.id)
-        XCTAssertEqual(ids, ["psymail-mini", "control-center-pro", "bb-kit", "fusebox-migration", "harness-starter", "folia", "gooey"])
+        XCTAssertEqual(ids, ["harness-starter"])
     }
 
     func testDashboardsPointAtFixedSiblingCheckouts() {
         let roots = HarnessDashboard.dashboards.map(\.rootPath)
         XCTAssertEqual(roots, [
-            "/Users/bubbles/dev/psymail-mini",
-            "/Users/bubbles/dev/control-center-pro",
-            "/Users/bubbles/dev/bb-kit",
-            "/Users/bubbles/dev/fusebox-migration",
             "/Users/bubbles/dev/harness-starter",
-            "/Users/bubbles/dev/folia",
-            "/Users/bubbles/dev/gooey",
         ])
+    }
+
+    // MARK: - Shared board command
+
+    func testBoardCommandsGoThroughTheFinder() {
+        XCTAssertEqual(HarnessBoard.upCommand(), ["scripts/h", "dashboard", "up"])
+        XCTAssertEqual(HarnessBoard.downCommand(), ["scripts/h", "dashboard", "down"])
+    }
+
+    func testBoardCommandsMatchWhatIsOnDisk() {
+        XCTAssertEqual(
+            HarnessBoard.upCommand(hasFinderH: false, hasFinderHarness: true),
+            ["scripts/harness", "dashboard", "up"])
+        XCTAssertEqual(
+            HarnessBoard.upCommand(hasFinderH: false, hasDashboardPy: true),
+            ["python3", "scripts/dashboard.py", "up"])
+        XCTAssertEqual(
+            HarnessBoard.downCommand(hasFinderH: false, hasFinderHarness: true),
+            ["scripts/harness", "dashboard", "down"])
+        XCTAssertEqual(
+            HarnessBoard.downCommand(hasFinderH: false, hasDashboardPy: true),
+            ["python3", "scripts/dashboard.py", "down"])
+        XCTAssertNil(HarnessBoard.upCommand(hasFinderH: false))
+        XCTAssertNil(HarnessBoard.downCommand(hasFinderH: false))
     }
 
     // MARK: - URL parsing
@@ -68,7 +86,7 @@ final class HarnessDashboardAdapterTests: XCTestCase {
 
         let outcome = await adapter.launch(dashboard)
 
-        XCTAssertEqual(source.runRoots, ["/Users/bubbles/dev/psymail-mini"])
+        XCTAssertEqual(source.runRoots, ["/Users/bubbles/dev/harness-starter"])
         XCTAssertEqual(outcome, .started(URL(string: "http://localhost:7393/")!))
     }
 
@@ -87,7 +105,7 @@ final class HarnessDashboardAdapterTests: XCTestCase {
         let source = FakeDashboardSource(result: .alreadyRunning(url))
         let adapter = HarnessDashboardAdapter(source: source)
 
-        let outcome = await adapter.launch(HarnessDashboard.dashboards[1])
+        let outcome = await adapter.launch(HarnessDashboard.dashboards[0])
 
         XCTAssertEqual(outcome, .alreadyRunning(url))
         XCTAssertEqual(source.opened, [url])
@@ -97,7 +115,7 @@ final class HarnessDashboardAdapterTests: XCTestCase {
         let source = FakeDashboardSource(result: .failed)
         let adapter = HarnessDashboardAdapter(source: source)
 
-        let outcome = await adapter.launch(HarnessDashboard.dashboards[2])
+        let outcome = await adapter.launch(HarnessDashboard.dashboards[0])
 
         XCTAssertEqual(outcome, .failed)
         XCTAssertTrue(source.opened.isEmpty)
@@ -106,7 +124,7 @@ final class HarnessDashboardAdapterTests: XCTestCase {
     func testBusyFlagClearsAfterLaunch() async {
         let source = FakeDashboardSource(result: .failed)
         let adapter = HarnessDashboardAdapter(source: source)
-        let dashboard = HarnessDashboard.dashboards[3]
+        let dashboard = HarnessDashboard.dashboards[0]
 
         XCTAssertFalse(adapter.isBusy(dashboard))
         _ = await adapter.launch(dashboard)
@@ -140,7 +158,7 @@ final class HarnessDashboardAdapterTests: XCTestCase {
         let source = FakeDashboardSource(result: .started(URL(string: "http://localhost:9999/")!))
         source.running = url
         let adapter = HarnessDashboardAdapter(source: source)
-        let dashboard = HarnessDashboard.dashboards[1]
+        let dashboard = HarnessDashboard.dashboards[0]
 
         let outcome = await adapter.launch(dashboard)
 

@@ -8,7 +8,7 @@ import Observation
 /// One thing the Projects widget can launch inside a checkout.
 public struct ProjectTarget: Sendable, Identifiable, Equatable {
     public enum Kind: String, Sendable, Equatable, Codable {
-        /// The harness board (`scripts/dashboard.py up`).
+        /// The harness board (`scripts/h dashboard up`).
         case board
         /// A `[[task]]` entry from the checkout's `dashboard.toml`.
         case task
@@ -138,7 +138,7 @@ public protocol ProjectLaunchSource: AnyObject, Sendable {
 }
 
 /// The real one: `~/dev` on disk, `Process` children, the checkout's
-/// `scripts/dashboard.py`.
+/// `scripts/h` finder.
 // @unchecked Sendable: the lock guards the retained processes; boards is Sendable.
 public final class LiveProjectLaunchSource: ProjectLaunchSource, @unchecked Sendable {
     private let boards: LiveHarnessDashboardSource
@@ -248,9 +248,11 @@ public final class LiveProjectLaunchSource: ProjectLaunchSource, @unchecked Send
 
     public func boardDown(rootPath: String) async {
         await Task.detached(priority: .userInitiated) {
+            guard let command = LiveHarnessDashboardSource.boardCommand(rootPath: rootPath, down: true)
+            else { return }
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["python3", "scripts/dashboard.py", "down"]
+            process.arguments = command
             process.currentDirectoryURL = URL(fileURLWithPath: rootPath)
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
@@ -370,11 +372,20 @@ public final class ProjectLaunchAdapter {
     ) -> [ProjectTarget] {
         var targets: [ProjectTarget] = []
         let idPrefix = "\(name)#"
-        if source.fileExists(atPath: rootPath + "/scripts/dashboard.py") {
+        // Reference installs carry the `scripts/h` finder, not a
+        // `scripts/dashboard.py` copy — the stored argv matches what is
+        // actually on disk (see HarnessBoard), so a checkout with only an
+        // older marker discovers a board it can actually start.
+        // Both live on HarnessBoard so discovery and launch cannot drift apart.
+        let hasH = source.fileExists(atPath: rootPath + "/scripts/h")
+        let hasHarness = source.fileExists(atPath: rootPath + "/scripts/harness")
+        let hasPy = source.fileExists(atPath: rootPath + "/scripts/dashboard.py")
+        if let command = HarnessBoard.upCommand(
+            hasFinderH: hasH, hasFinderHarness: hasHarness, hasDashboardPy: hasPy) {
             targets.append(ProjectTarget(
                 id: idPrefix + "board", projectRoot: rootPath, projectName: name,
                 name: "board", label: "Board", kind: .board,
-                command: ["python3", "scripts/dashboard.py", "up"], urlKind: .board))
+                command: command, urlKind: .board))
         }
         if let tomlData = source.fileContents(atPath: rootPath + "/dashboard.toml"),
            let toml = String(data: tomlData, encoding: .utf8) {
@@ -485,7 +496,7 @@ public final class ProjectLaunchAdapter {
         return .running
     }
 
-    /// Boards go down through `dashboard.py down`; processes get SIGTERM and
+    /// Boards go down through `scripts/h dashboard down`; processes get SIGTERM and
     /// then SIGKILL past the grace interval when they linger.
     public func stop(_ target: ProjectTarget) async {
         if target.kind == .board {
