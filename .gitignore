@@ -83,6 +83,7 @@ harness/models.json
 .opencode/agent/reviewer-taste.md
 harness/stacks/swift.md
 .harness-contract.md
+harness/wiki/
 .claude/agents/reflector.md
 .opencode/agent/reflector.md
 harness/handoffs/.live-*.md
