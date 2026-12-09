@@ -145,6 +145,13 @@ developer_id_identity() {
   security find-identity -v -p codesigning 2>/dev/null \
     | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.*)".*/\1/' || true
 }
+# Custom keychains lock at logout — only the login keychain auto-unlocks —
+# and a locked keychain hides its identities from find-identity, which then
+# reads as "identity missing/broken" (and upstream build.sh responds by
+# deleting and recreating the keychain, orphaning TCC grants each reboot).
+# Unlock with the password setup-signing.sh set, before looking anything up.
+security unlock-keychain -p vorssaint-signing \
+  "$HOME/Library/Keychains/vorssaint-signing.keychain-db" 2>/dev/null || true
 LEGACY_IDENTITY="Vorssaint Utils Signing"
 DEVID="$(developer_id_identity)"
 if [[ -n "$DEVID" ]]; then
