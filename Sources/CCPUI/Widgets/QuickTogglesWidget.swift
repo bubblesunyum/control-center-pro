@@ -26,25 +26,32 @@ public final class QuickTogglesWidget: CCPWidget {
 
     private let rocket: RocketAdapter
     private let dashboards: HarnessDashboardAdapter
+    private let psymailBubblewand: PsymailBubblewandAdapter
 
     public init() {
         self.rocket = RocketAdapter()
         self.dashboards = HarnessDashboardAdapter()
+        self.psymailBubblewand = PsymailBubblewandAdapter()
     }
 
-    /// Test seam: a widget backed by a fake source.
-    init(source: RocketSource) {
+    /// Test seam: a widget backed by a fake source. The Bubblewand adapter
+    /// defaults to nil and is built in the body — a `@MainActor` adapter
+    /// cannot be a default argument, which evaluates nonisolated.
+    init(source: RocketSource, psymailBubblewand: PsymailBubblewandAdapter? = nil) {
         self.rocket = RocketAdapter(source: source)
         self.dashboards = HarnessDashboardAdapter()
+        self.psymailBubblewand = psymailBubblewand ?? PsymailBubblewandAdapter()
     }
 
-    init(source: RocketSource, dashboards: HarnessDashboardAdapter) {
+    init(source: RocketSource, dashboards: HarnessDashboardAdapter,
+         psymailBubblewand: PsymailBubblewandAdapter? = nil) {
         self.rocket = RocketAdapter(source: source)
         self.dashboards = dashboards
+        self.psymailBubblewand = psymailBubblewand ?? PsymailBubblewandAdapter()
     }
 
     public func makeView() -> some View {
-        ToolsContent(rocket: rocket, dashboards: dashboards)
+        ToolsContent(rocket: rocket, dashboards: dashboards, psymailBubblewand: psymailBubblewand)
     }
 
     public func activate() { rocket.activate() }
@@ -111,6 +118,7 @@ private struct ToolsContent: View {
 
     @Bindable var rocket: RocketAdapter
     @Bindable var dashboards: HarnessDashboardAdapter
+    @Bindable var psymailBubblewand: PsymailBubblewandAdapter
     @Environment(\.hidePanel) private var hidePanel
     @State private var isCapturing = false
     @State private var isOpeningRocket = false
@@ -126,6 +134,7 @@ private struct ToolsContent: View {
         WidgetCard(QuickTogglesWidget.descriptor) {
             LazyVGrid(columns: Self.columns, alignment: .leading, spacing: Space.one) {
                 copyTextButton
+                psymailButton
                 // Rocket keeps working with its icon hidden, so the strip
                 // gives the hidden icon back its menu. Not installed means
                 // no button rather than a dead one. Hidden for now while
@@ -151,6 +160,29 @@ private struct ToolsContent: View {
             accessibilityLabel: "Copy Text"
         ) {
             startCapture()
+        }
+    }
+
+    private var psymailButton: some View {
+        ToolIconButton(
+            title: "Psymail",
+            subtitle: "On iPhone",
+            systemImage: "iphone",
+            isBusy: psymailBubblewand.isBusy,
+            help: "Build and run Psymail on Bubblewand",
+            accessibilityLabel: "Psymail on Bubblewand"
+        ) {
+            guard !psymailBubblewand.isBusy else { return }
+            Task { @MainActor in
+                let outcome = await psymailBubblewand.launch()
+                switch outcome {
+                case .launched:
+                    HUD.show(icon: "iphone", message: "Psymail launched on Bubblewand")
+                    hidePanel?()
+                case .failed:
+                    HUD.show(icon: "iphone", message: "Couldn't run Psymail on Bubblewand")
+                }
+            }
         }
     }
 
