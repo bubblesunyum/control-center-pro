@@ -112,6 +112,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         settingsItem.target = self
         menu.addItem(settingsItem)
         menu.addItem(.separator())
+        let restartItem = NSMenuItem(title: "Restart", action: #selector(restartApp), keyEquivalent: "")
+        restartItem.target = self
+        menu.addItem(restartItem)
+        // Sibling dev checkout only — a shipped copy in /Applications has no
+        // moki beside it, so the item hides instead of pointing nowhere.
+        if Self.mokiRootURL() != nil {
+            let mokiItem = NSMenuItem(title: "Restart Moki", action: #selector(restartMoki), keyEquivalent: "")
+            mokiItem.target = self
+            menu.addItem(mokiItem)
+        }
         let quitItem = NSMenuItem(title: "Quit", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -400,6 +410,179 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func showSettings() {
         settingsWindow.show()
+    }
+
+    @objc private func restartApp() {
+        // Rebuild from source and relaunch, so edits made since the running
+        // copy was built come along. The detached shell waits until this
+        // process is actually gone — `pgrep -x` by process name, so the
+        // waiter shell cannot match itself — before `app.sh --launch` runs:
+        // app.sh pkills any running copy at startup, and racing that pkill
+        // against `NSApp.terminate` below would skip the flush
+        // (arrangement, stickies, notes) in applicationWillTerminate. If
+        // termination were vetoed and the ~10s wait expires, app.sh proceeds
+        // anyway, no worse than firing immediately. The build outlives this
+        // process: nohup plus & reparents it past our exit, and its output
+        // lands beside the script's own build log. Terminate only once a
+        // relaunch is actually spawned — after a failed spawn it would
+        // turn Restart into Quit.
+        let waitForAppExit = """
+        _i=0
+        while [ "$_i" -lt 50 ] && pgrep -x ControlCenterPro >/dev/null 2>&1; do
+            sleep 0.2
+            _i=$((_i + 1))
+        done
+        """
+        if let script = Self.rebuildScriptURL() {
+            let rebuild = Process()
+            rebuild.executableURL = URL(fileURLWithPath: "/bin/sh")
+            rebuild.arguments = [
+                "-c",
+                """
+                nohup /bin/sh -c '
+                \(waitForAppExit)
+                exec "$1" --launch
+                ' controlcenterpro-restart-wait "$1" >/tmp/ccp-restart.log 2>&1 </dev/null &
+                """,
+                "controlcenterpro-restart", script.path,
+            ]
+            do {
+                try rebuild.run()
+            } catch {
+                return
+            }
+            NSApp.terminate(nil)
+            return
+        }
+        // No source checkout around this copy (e.g. running from
+        // /Applications): just reopen the bundle in place — but only once
+        // this copy is gone, or `open` merely reactivates the dying app.
+        // `open -n` forces the new instance either way.
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [
+            "-c",
+            """
+            nohup /bin/sh -c '
+            \(waitForAppExit)
+            exec /usr/bin/open -n "$1"
+            ' controlcenterpro-relaunch-wait "$1" >/dev/null 2>&1 </dev/null &
+            """,
+            "controlcenterpro-relaunch", Bundle.main.bundlePath,
+        ]
+        do {
+            try process.run()
+        } catch {
+            return
+        }
+        NSApp.terminate(nil)
+    }
+
+    /// scripts/app.sh beside the checkout, when this copy runs from it: the
+    /// assembled bundle lives at <root>/build/<App>.app, so the root is two
+    /// levels up from the bundle. The launch-directory candidates cover
+    /// `swift run` from the checkout, whose bundle-relative path misses —
+    /// the same fallback `mokiRootURL` uses. Nil anywhere else, where there
+    /// is nothing to rebuild from.
+    private static func rebuildScriptURL() -> URL? {
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let candidates = [
+            Bundle.main.bundleURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("scripts/app.sh"),
+            cwd.appendingPathComponent("scripts/app.sh"),
+            cwd.deletingLastPathComponent()
+                .appendingPathComponent("scripts/app.sh"),
+        ]
+        for script in candidates
+        where FileManager.default.isExecutableFile(atPath: script.path) {
+            return script
+        }
+        return nil
+    }
+
+    /// Sibling moki checkout, when this copy runs from one: the assembled
+    /// bundle lives at <ccp-root>/build/<App>.app, so the CCP root is two
+    /// levels up from the bundle and moki sits beside it. The launch-directory
+    /// fallback covers `swift run` from the checkout, whose bundle is under
+    /// .build instead. Nil anywhere else.
+    private static func mokiRootURL() -> URL? {
+        let candidates = [
+            Bundle.main.bundleURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("moki"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .deletingLastPathComponent()
+                .appendingPathComponent("moki"),
+        ]
+        for moki in candidates {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: moki.path, isDirectory: &isDir),
+                  isDir.boolValue,
+                  FileManager.default.fileExists(atPath: moki.appendingPathComponent("package.json").path)
+            else { continue }
+            return moki
+        }
+        return nil
+    }
+
+    @objc private func restartMoki() {
+        // Kill any `pnpm dev` running from the sibling checkout, then relaunch
+        // it detached with its output in /tmp. nvm is sourced and `pnpm`
+        // preflighted before any kill: a GUI launch that cannot find pnpm
+        // (nvm elsewhere, volta/mise/fnm, …) leaves the healthy server
+        // running instead of killing it for nothing. The kills match on the
+        // literal checkout path plus a dev-process role (pnpm, node,
+        // moki-desktop) scanned from `ps` — shell case matching, not regex,
+        // so path characters cannot widen it, and a plain editor or git
+        // invocation mentioning the path carries no role and is left alone.
+        // Our own shell is skipped: its argv carries both the root and the
+        // script text (which names pnpm), so it would match itself.
+        // `predev` rebuilds the helper, so the fresh dev server is the
+        // latest build.
+        guard let mokiRoot = Self.mokiRootURL() else { return }
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = [
+            "-c",
+            """
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "/opt/homebrew/opt/nvm/nvm.sh" ] && . "/opt/homebrew/opt/nvm/nvm.sh" >/dev/null 2>&1
+            command -v pnpm >/dev/null 2>&1 || exit 1
+            MOKI_ROOT="$1"
+            kill_matching() {
+                _signal="$1"
+                _procs=$(ps -ax -o pid=,command= 2>/dev/null | awk '{ _pid=$1; sub(/^[^ ]+ +/, ""); print _pid " " $0 }')
+                while IFS= read -r _line; do
+                    _pid="${_line%% *}"
+                    _cmd="${_line#* }"
+                    case "$_pid" in
+                        ''|*[!0-9]*) continue ;;
+                    esac
+                    [ "$_pid" = "$$" ] && continue
+                    case "$_cmd" in
+                        *"$MOKI_ROOT"*)
+                            case "$_cmd" in
+                                *pnpm*|*node*|*moki-desktop*) kill "$_signal" "$_pid" 2>/dev/null || true ;;
+                            esac
+                            ;;
+                    esac
+                done <<EOF
+            $_procs
+            EOF
+            }
+            kill_matching -TERM
+            sleep 0.5
+            kill_matching -KILL
+            cd "$MOKI_ROOT" && nohup pnpm dev >/tmp/moki-dev.log 2>&1 < /dev/null &
+            """,
+            "controlcenterpro-restart-moki",
+            mokiRoot.path,
+        ]
+        try? relaunch.run()
     }
 
     @objc private func quitApp() {
