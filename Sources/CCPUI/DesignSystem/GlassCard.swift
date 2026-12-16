@@ -34,7 +34,11 @@ public struct GlassCard<Content: View>: View {
             .background { GlassFill(shape, cornerRadius: Radius.card) }
             .clipShape(shape)
             .overlay(shape.strokeBorder(isRaised ? Color.cardStrokeStrong : Color.cardStroke, lineWidth: Stroke.hairline))
-            .shadow(color: .cardShadow, radius: isRaised ? 16 : 8, y: isRaised ? 8 : 2)
+            .background {
+                CardShadow(
+                    color: .cardShadow, radius: isRaised ? 16 : 8, y: isRaised ? 8 : 2,
+                    cornerRadius: Radius.card)
+            }
     }
 
     private var shape: RoundedRectangle {
