@@ -88,3 +88,6 @@ harness/wiki/
 .opencode/agent/reflector.md
 harness/handoffs/.live-*.md
 .claude/skills/worktree-round
+
+# beads lock files, created beside .beads by bd 1.4+
+*.gate.lock*
