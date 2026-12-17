@@ -38,7 +38,7 @@ final class AudioMixerWidget: PlaceholderWidget {
 public let standardLayout = PanelLayout([
     ["system-stats", "ai-usage", "clipboard"],
     ["mail"],
-    ["quick-toggles", "weather", "now-playing", "audio-mixer", "focus"],
+    ["quick-toggles", "keyboard-light", "weather", "now-playing", "audio-mixer", "focus"],
     ["shelf", "scratchpad", "passwords"],
 ])
 
@@ -49,6 +49,7 @@ public func makeStandardRegistry() -> WidgetRegistry {
     registry.register(SystemStatsWidget.self)
     registry.register(UsageWidget.self)
     registry.register(QuickTogglesWidget.self)
+    registry.register(KeyboardLightWidget.self)
     registry.register(WeatherWidget.self)
     registry.register(ProjectsWidget.self)
     registry.register(NowPlayingWidget.self)

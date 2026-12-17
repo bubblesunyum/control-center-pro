@@ -99,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             isSuppressed: { panel.isVisible || ShelfWindowController.shared.isVisible }
         )
         startNotesBackups()
+        // Quiet hours keep their schedule with the panel shut.
+        KeyboardLightStore.shared.start()
 
         // An agent can't click a menu bar item, and a screenshot of a panel
         // nobody opened is a screenshot of the desktop. This is how the smoke
@@ -150,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// to stop being.
     func applicationWillTerminate(_ notification: Notification) {
         dropOverlay?.stop()
+        KeyboardLightStore.shared.stop()
         arrangement?.flush()
         ShelfStore.shared.flush()
         StickyStore.shared.flush()
