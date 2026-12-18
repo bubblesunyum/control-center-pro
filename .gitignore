@@ -66,7 +66,7 @@ harness/models.json
 # Agent scratch — created here, removed when done, never committed.
 .tmp/
 
-# Codex agents generated from the shared prompts — scripts/h link regenerates them.
+# Codex agents generated from the shared prompts — scripts/harness link regenerates them.
 .codex/agents/
 .claude/skills/beads
 .claude/skills/delegate
